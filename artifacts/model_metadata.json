@@ -1,0 +1,30 @@
+{
+  "model_name": "logistic_regression",
+  "trained_at_utc": "2026-12-03T23:02:59.940631+00:00",
+  "optimal_threshold": 0.65,
+  "train_rows": 1017,
+  "test_rows": 500,
+  "feature_names": [
+    "entry_test",
+    "scholarship",
+    "attendance_pre",
+    "quiz1",
+    "quiz2",
+    "assignment1",
+    "lms_logins",
+    "quiz1_missing",
+    "quiz2_missing",
+    "lms_logins_missing",
+    "missing_quiz_count",
+    "quiz_mean",
+    "quiz_trend",
+    "academic_avg",
+    "attendance_academic_interaction",
+    "course_CS-101",
+    "course_EN-131",
+    "course_IT-141",
+    "course_MT-111",
+    "course_PH-121"
+  ],
+  "target_col": "failed"
+}
