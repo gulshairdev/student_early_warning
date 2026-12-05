@@ -12,4 +12,8 @@ logs/
 
 # Processed data & local DBs
 data/processed/
-*.dbndesktop.ini
+*.db
+*.db-journal
+
+# OS files
+desktop.ini

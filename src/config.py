@@ -16,8 +16,10 @@ METADATA_PATH = ARTIFACTS_DIR / "model_metadata.json"
 TARGET_COL = "failed"
 
 # Identifier & time columns (never feed to model)
-ID_COLS = ["row_id", "student_id"]
+STUDENT_ID_COL = "student_id"
+ID_COLS = ["row_id", STUDENT_ID_COL]
 COHORT_COL = "cohort"
+COURSE_COL = "course"
 
 # STRICT LEAKAGE COLUMNS (post-midterm / post-intervention — MUST DROP)
 LEAKAGE_COLS = ["attendance_after_midterm", "advisor_flag"]
@@ -36,7 +38,7 @@ NUMERIC_FEATURES = [
     "lms_logins",
 ]
 
-CATEGORICAL_FEATURES = ["course"]
+CATEGORICAL_FEATURES = [COURSE_COL]
 
 # Temporal train/test split (no student overlap across cohorts)
 TRAIN_COHORTS = [2022, 2023]
@@ -45,3 +47,8 @@ TEST_COHORTS = [2024]
 # Training & decision settings
 RANDOM_STATE = 42
 DEFAULT_RISK_THRESHOLD = 0.50
+RISK_TIERS = ("HIGH", "MEDIUM", "LOW")  # highest priority first
+
+# Mock LMS + SSA portal persistence (SQLite; gitignored with data/processed/)
+LMS_DB_PATH = DATA_PROCESSED_DIR / "university_lms.db"
+INTERVENTION_STATUSES = ("Pending", "Contacted", "Meeting Scheduled", "Resolved")

@@ -1,0 +1,17 @@
+[theme]
+base = "light"
+primaryColor = "#1F4E79"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F2F4F7"
+textColor = "#1B2430"
+
+[server]
+# Section rosters are small; cap uploads well below Streamlit's 200 MB default.
+maxUploadSize = 5
+
+[browser]
+# The portal handles student data; do not send usage telemetry.
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"

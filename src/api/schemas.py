@@ -1,5 +1,13 @@
 """Request/response contracts for the Student Early Warning API."""
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from src.config import INTERVENTION_STATUSES
+from src.data.lms_db import MAX_NOTES_CHARS
+
+# Literal over a tuple expands to Literal["Pending", "Contacted", ...] at runtime.
+InterventionStatus = Literal[INTERVENTION_STATUSES]  # type: ignore[valid-type]
 
 
 class StudentFeaturesRequest(BaseModel):
@@ -45,3 +53,47 @@ class HealthResponse(BaseModel):
     model_loaded: bool
     model_name: str
     optimal_threshold: float
+
+
+class LMSStudentRiskItem(BaseModel):
+    student_id: str
+    course: str
+    cohort: int | None = None
+    fail_probability: float
+    is_at_risk: bool
+    risk_tier: str
+    top_reasons: list[ReasonItem]
+    lms_features: dict[str, float | None] = Field(
+        ..., description="Pre-finals LMS features the prediction was based on"
+    )
+    intervention_status: InterventionStatus | None = None
+    intervention_notes: str | None = None
+    intervention_updated_at_utc: str | None = None
+
+
+class LMSSyncResponse(BaseModel):
+    synced_at_utc: str
+    course_filter: str | None
+    model_name: str
+    threshold_used: float
+    total_students: int
+    at_risk_count: int
+    risk_tier_counts: dict[str, int]
+    students: list[LMSStudentRiskItem]
+
+
+class InterventionRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    student_id: str = Field(..., min_length=1, max_length=64, examples=["S0336"])
+    course: str = Field(..., min_length=1, max_length=32, examples=["CS-101"])
+    status: InterventionStatus
+    notes: str = Field(default="", max_length=MAX_NOTES_CHARS)
+
+
+class InterventionResponse(BaseModel):
+    student_id: str
+    course: str
+    status: InterventionStatus
+    notes: str
+    updated_at_utc: str
