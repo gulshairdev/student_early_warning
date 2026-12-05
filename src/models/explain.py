@@ -69,7 +69,9 @@ class StudentRiskExplainer:
         background = self.preprocessor.transform(X_background)
 
         if isinstance(classifier, LogisticRegression):
-            self.explainer = shap.LinearExplainer(classifier, background)
+            # Explicit masker so SHAP uses the full background (default caps at 100 rows).
+            masker = shap.maskers.Independent(background, max_samples=len(background))
+            self.explainer = shap.LinearExplainer(classifier, masker)
         elif isinstance(classifier, RandomForestClassifier) or type(classifier).__name__ == "XGBClassifier":
             self.explainer = shap.TreeExplainer(classifier, background)
         else:

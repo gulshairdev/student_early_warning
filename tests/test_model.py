@@ -3,21 +3,49 @@ import json
 import pandas as pd
 import pytest
 
-from src.config import DATA_PROCESSED_DIR, METADATA_PATH, METRICS_PATH, MODEL_PATH, TARGET_COL
-from src.models.predict import EarlyWarningPredictor
-from src.models.train import SHAP_BACKGROUND_PATH, run_training
+from src.config import DATA_PROCESSED_DIR, TARGET_COL
+from src.models import predict as predict_module
+from src.models import train as train_module
 
 VALID_TIERS = {"LOW", "MEDIUM", "HIGH"}
 
 
 @pytest.fixture(scope="module")
-def metrics():
-    return run_training()
+def artifacts(tmp_path_factory):
+    """Train into a temp dir so tracked artifacts/ files are never overwritten."""
+    art_dir = tmp_path_factory.mktemp("artifacts")
+    paths = {
+        "model": art_dir / "early_warning_pipeline.joblib",
+        "metrics": art_dir / "metrics.json",
+        "metadata": art_dir / "model_metadata.json",
+        "shap": art_dir / "shap_background.joblib",
+    }
+    mp = pytest.MonkeyPatch()
+    mp.setattr(train_module, "ARTIFACTS_DIR", art_dir)
+    mp.setattr(train_module, "MODEL_PATH", paths["model"])
+    mp.setattr(train_module, "METRICS_PATH", paths["metrics"])
+    mp.setattr(train_module, "METADATA_PATH", paths["metadata"])
+    mp.setattr(train_module, "SHAP_BACKGROUND_PATH", paths["shap"])
+    mp.setattr(predict_module, "ARTIFACTS_DIR", art_dir)
+    mp.setattr(predict_module, "MODEL_PATH", paths["model"])
+    mp.setattr(predict_module, "METADATA_PATH", paths["metadata"])
+    mp.setattr(predict_module, "SHAP_BACKGROUND_PATH", paths["shap"])
+    try:
+        paths["result"] = train_module.run_training()
+        yield paths
+    finally:
+        mp.undo()
 
 
 @pytest.fixture(scope="module")
-def predictor(metrics):
-    return EarlyWarningPredictor()
+def metrics(artifacts):
+    return artifacts["result"]
+
+
+@pytest.fixture(scope="module")
+def predictor(artifacts):
+    # Constructed while patches are active (module-scoped fixture ordering).
+    return predict_module.EarlyWarningPredictor()
 
 
 @pytest.fixture(scope="module")
@@ -25,10 +53,10 @@ def test_df():
     return pd.read_csv(DATA_PROCESSED_DIR / "test.csv").drop(columns=[TARGET_COL])
 
 
-def test_training_creates_artifacts(metrics):
-    for path in (MODEL_PATH, METRICS_PATH, METADATA_PATH, SHAP_BACKGROUND_PATH):
-        assert path.exists(), f"missing {path}"
-    meta = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
+def test_training_creates_artifacts(artifacts):
+    for key in ("model", "metrics", "metadata", "shap"):
+        assert artifacts[key].exists(), f"missing {artifacts[key]}"
+    meta = json.loads(artifacts["metadata"].read_text(encoding="utf-8"))
     for key in ("model_name", "trained_at_utc", "optimal_threshold", "train_rows",
                 "test_rows", "feature_names", "target_col"):
         assert key in meta
