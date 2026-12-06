@@ -21,6 +21,7 @@ if str(PROJECT_ROOT) not in sys.path:
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
+from dashboard import components as ui, styles as S  # noqa: E402
 from src.config import (  # noqa: E402
     CATEGORICAL_FEATURES,
     COURSE_COL,
@@ -43,28 +44,6 @@ from src.utils import to_python_scalar  # noqa: E402
 logger = get_logger("dashboard.app")
 
 ALL_COURSES = "All courses"
-NO_ACTION = "No action yet"
-FLAGGED_TIERS = ("HIGH", "MEDIUM")
-TIER_CELL = {  # (background, text): text contrast >= 7:1 on each background
-    "HIGH": ("#FDE8E8", "#9B1C1C"),
-    "MEDIUM": ("#FEF3C7", "#92400E"),
-    "LOW": ("#E6F4EA", "#1E6B3A"),
-}
-TIER_BADGE = {"HIGH": "red", "MEDIUM": "orange", "LOW": "green"}
-
-# Features shown in tables and offered as What-If levers: the ones an advisor
-# can help a student change before finals.
-FEATURE_LABELS = {
-    "attendance_pre": "Attendance",
-    "quiz1": "Quiz 1",
-    "quiz2": "Quiz 2",
-    "assignment1": "Assignment 1",
-    "lms_logins": "LMS logins",
-}
-FEATURE_UNITS = {"attendance_pre": "%"}
-if not set(FEATURE_LABELS) <= set(NUMERIC_FEATURES):
-    raise RuntimeError("FEATURE_LABELS must be a subset of config.NUMERIC_FEATURES")
-
 st.set_page_config(
     page_title="SSA Early Warning Portal",
     page_icon=":material/school:",
@@ -109,52 +88,8 @@ def read_json(path: Path) -> dict | None:
 
 # ---------------------------------------------------------------- helpers
 
-def pct(p: float) -> str:
-    # Never show a rounded 0% or 100%: the model is never certain.
-    if p >= 0.995:
-        return ">99%"
-    if p < 0.005:
-        return "<1%"
-    return f"{p:.0%}"
-
-
-def tier_cell_style(tier: str) -> str:
-    if tier not in TIER_CELL:
-        return ""
-    bg, fg = TIER_CELL[tier]
-    return f"background-color: {bg}; color: {fg}; font-weight: 600;"
-
-
-def first_reason(reasons) -> str:
-    return reasons[0]["label"] if isinstance(reasons, list) and reasons else "—"
-
-
 def feature_record(row: dict) -> dict:
     return {c: to_python_scalar(row.get(c)) for c in NUMERIC_FEATURES + CATEGORICAL_FEATURES}
-
-
-def student_label(row: dict) -> str:
-    return (
-        f"{row[STUDENT_ID_COL]} · {row[COURSE_COL]} · "
-        f"{pct(row['fail_probability'])} {row['risk_tier'].title()}"
-    )
-
-
-def fmt_feature(col: str, value, compact: bool = False) -> str:
-    """Compact (table) rounds to whole numbers; prose keeps the LMS's one decimal."""
-    if compact:
-        text = f"{value:.{1 if col == 'lms_logins' else 0}f}"
-    else:
-        text = f"{round(float(value), 1):g}"
-    return f"{text}{FEATURE_UNITS.get(col, '')}"
-
-
-def snapshot_line(row: dict) -> str:
-    parts = []
-    for col, label in FEATURE_LABELS.items():
-        value = to_python_scalar(row.get(col))
-        parts.append(f"{label} not recorded" if value is None else f"{label} {fmt_feature(col, value)}")
-    return " · ".join(parts)
 
 
 def explain(predictor: EarlyWarningPredictor, row: dict) -> list[dict]:
@@ -164,51 +99,6 @@ def explain(predictor: EarlyWarningPredictor, row: dict) -> list[dict]:
     # Batch scoring only explains flagged students; explain the rest on demand.
     return predictor.explainer.explain_top_reasons(pd.DataFrame([feature_record(row)]))
 
-
-def render_reasons(reasons: list[dict]) -> None:
-    for i, r in enumerate(reasons[:3], start=1):
-        effect = "raises risk" if r["direction"] == "increases_risk" else "lowers risk"
-        st.markdown(f"**{i}. {r['label']}**  \n:gray[{effect} · SHAP impact {r['impact']:+.2f}]")
-
-
-def tier_badge(tier: str, suffix: str = "") -> None:
-    st.badge(f"{tier.title()} risk{suffix}", color=TIER_BADGE.get(tier, "gray"))
-
-
-def risk_table(df: pd.DataFrame, include_follow_up: bool = False) -> None:
-    """Color-coded, highest-risk-first table shared by the queue and batch views."""
-    data: dict[str, pd.Series] = {}
-    if STUDENT_ID_COL in df.columns:
-        data["Student"] = df[STUDENT_ID_COL]
-    data["Course"] = df[COURSE_COL]
-    data["Risk"] = df["risk_tier"]
-    data["Fail probability"] = df["fail_probability"] * 100
-    data["Top risk reason"] = df["top_reasons"].map(first_reason)
-    for col, label in FEATURE_LABELS.items():
-        data[label] = df[col]
-    if include_follow_up:
-        data["Follow-up"] = df["intervention_status"].fillna(NO_ACTION)
-    display = pd.DataFrame(data).reset_index(drop=True)
-
-    number_formats = {
-        label: (lambda v, c=col: fmt_feature(c, v, compact=True)) for col, label in FEATURE_LABELS.items()
-    }
-    styled = display.style.map(tier_cell_style, subset=["Risk"]).format(number_formats, na_rep="—")
-    st.dataframe(
-        styled,
-        hide_index=True,
-        placeholder="—",
-        height=min(42 + 35 * len(display), 460),
-        column_config={
-            "Fail probability": st.column_config.ProgressColumn(
-                "Fail probability", min_value=0, max_value=100, format="%.0f%%"
-            ),
-            "Top risk reason": st.column_config.TextColumn(width="large"),
-        },
-    )
-
-
-# ---------------------------------------------------------------- tab 1
 
 def run_scan(predictor: EarlyWarningPredictor) -> None:
     with st.spinner("Pulling LMS records and scoring every student..."):
@@ -227,231 +117,222 @@ def run_scan(predictor: EarlyWarningPredictor) -> None:
         ]
     st.session_state["scan"] = {
         "results": results,
+        "revision": st.session_state.get("scan", {}).get("revision", 0) + 1,
         "at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
     }
     lms_snapshot.clear()
 
 
-def render_queue_tab(predictor: EarlyWarningPredictor, storage_warning: str | None) -> None:
-    lms = lms_snapshot()
-    if lms.empty:
-        st.warning(
-            "The mock LMS has no student records yet. "
-            + (storage_warning or "Run `python -m src.data.lms_db` to seed it."),
-            icon=":material/warning:",
-        )
-        return
+def render_kpis(roster: pd.DataFrame, scored: bool, threshold: float) -> None:
+    counts = roster["risk_tier"].value_counts() if scored else {}
+    interventions = int(roster["intervention_status"].notna().sum()) if scored else None
+    ui.kpi_cards([
+        dict(label="Total students", value=f"{len(roster):,}", sub="In the selected course scope",
+             icon="users", accent=S.ROYAL, tint="#DBEAFE"),
+        dict(label="High risk", value=counts.get("HIGH", 0) if scored else "—",
+             sub=f"Fail score at or above {threshold:.0%}", icon="alert", accent=S.CRIMSON, tint=S.TIER_TINT["HIGH"]),
+        dict(label="Medium risk", value=counts.get("MEDIUM", 0) if scored else "—",
+             sub="Students to monitor", icon="eye", accent=S.AMBER, tint=S.TIER_TINT["MEDIUM"]),
+        dict(label="Interventions logged", value=interventions if scored else "—",
+             sub="Students with a saved follow-up", icon="clipboard", accent=S.EMERALD, tint=S.TIER_TINT["LOW"]),
+    ])
 
-    courses = sorted(lms[COURSE_COL].dropna().unique().tolist())
-    course_col, button_col = st.columns([1, 2], vertical_alignment="bottom")
-    with course_col:
-        course = st.selectbox("Course", [ALL_COURSES, *courses], key="queue_course")
-    with button_col:
-        if st.button(
-            "Sync Latest LMS Data & Run Early Warning Scan", type="primary", icon=":material/sync:"
-        ):
-            run_scan(predictor)
 
+def render_overview(predictor: EarlyWarningPredictor, roster: pd.DataFrame, course: str) -> None:
     scan = st.session_state.get("scan")
-    if scan is None:
-        st.info(
-            f"{len(lms):,} students across {len(courses)} courses are in the LMS. "
-            "Sync to score them all; every scan is written to the prediction audit log.",
-            icon=":material/info:",
-        )
-        return
-
-    # Re-merge on every rerun so a saved follow-up shows up immediately.
-    results = ews.merge_interventions(scan["results"])
+    # A fresh join makes saved follow-ups visible without scoring the roster again.
+    results = roster if scan is None else ews.merge_interventions(scan["results"])
     view = results if course == ALL_COURSES else results[results[COURSE_COL] == course]
-    st.caption(
-        f"Last scan {scan['at']} UTC · {len(results):,} students scored · "
-        f"flag threshold {predictor.threshold:.0%} fail probability"
-    )
-
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Total students", f"{len(view):,}", border=True)
-    k2.metric(
-        "High risk", int((view["risk_tier"] == "HIGH").sum()), border=True,
-        help=f"Fail probability at or above {predictor.threshold:.0%}: reach out now",
-    )
-    k3.metric(
-        "Medium risk", int((view["risk_tier"] == "MEDIUM").sum()), border=True,
-        help="Below the flag threshold but close to it: keep an eye on them",
-    )
-    k4.metric(
-        "Interventions logged", int(view["intervention_status"].notna().sum()), border=True,
-        help="Students in this view with a saved advisor follow-up",
-    )
-
-    tiers = st.segmented_control(
-        "Show", RISK_TIERS, selection_mode="multi", default=list(FLAGGED_TIERS),
-        format_func=lambda t: f"{t.title()} risk", key="queue_tiers",
-    )
-    queue = view[view["risk_tier"].isin(tiers or RISK_TIERS)]
-    if queue.empty:
-        st.info("No students in this course match the selected risk tiers.", icon=":material/filter_alt:")
+    render_kpis(view, scan is not None, predictor.threshold)
+    if scan is None or view.empty:
+        with ui.card("overview-empty"):
+            if view.empty:
+                ui.empty_state("No students in this scope", "Sync again when the LMS has student records.")
+            else:
+                ui.empty_state("Ready for the first scan", "Use the sidebar to sync the LMS and build the advising queue.")
         return
-    risk_table(queue, include_follow_up=True)
-    render_action_panel(predictor, queue)
+
+    courses, distribution = st.columns([3, 2])
+    with courses, ui.card("course-risk", "Course-Wise Risk", "Students by course and risk tier"):
+        ui.plot(ui.course_risk_chart(view), "course_risk")
+    with distribution, ui.card("risk-distribution", "Risk Distribution", "Share of students in each tier"):
+        ui.plot(ui.risk_donut(view), "risk_distribution")
+
+    with ui.card("queue", "Prioritized At-Risk Queue", "Highest fail score first. Select a row to open its dossier below."):
+        tier_filter, student_search = st.columns(2)
+        tiers = tier_filter.segmented_control(
+            "Risk tiers", RISK_TIERS, selection_mode="multi", default=list(ui.FLAGGED_TIERS),
+            format_func=ui.tier_title, key="queue_tiers",
+        )
+        query = student_search.text_input(
+            "Search Student ID", type="search", placeholder="e.g. S0445", live=True, key="queue_search",
+        ).strip()
+        included = tiers or RISK_TIERS
+        queue = view[view["risk_tier"].isin(included)]
+        if query:
+            queue = queue[queue[STUDENT_ID_COL].str.contains(query, case=False, regex=False, na=False)]
+        if queue.empty:
+            st.info("No students match the current queue filters.")
+            return
+        # Table selections use row positions. Reset them when the underlying queue changes.
+        table_key = f"queue_{scan['revision']}_{course}_{'_'.join(included)}_{query.casefold()}"
+        selected = ui.risk_table(queue, key=table_key, selectable=True)
+    row = selected or queue.iloc[0].to_dict()
+    render_dossier(predictor, row, results[results[COURSE_COL] == row[COURSE_COL]])
 
 
-def render_action_panel(predictor: EarlyWarningPredictor, queue: pd.DataFrame) -> None:
-    st.subheader("Advisor action panel")
-    flash = st.session_state.pop("flash", None)
-    if flash:
-        st.success(flash, icon=":material/check_circle:")
+def render_dossier(predictor: EarlyWarningPredictor, row: dict, cohort: pd.DataFrame) -> None:
+    sid, course = row[STUDENT_ID_COL], row[COURSE_COL]
+    enrollment = (sid, course)
+    form_id = json.dumps(enrollment)
+    reasons = explain(predictor, row)
+    with ui.card("student-dossier", "Student Dossier"):
+        ui.student_header(row)
+        ui.profile_cards(row, cohort)
+        st.markdown("**Top risk contributors (SHAP)**")
+        if reasons:
+            ui.plot(ui.shap_chart(reasons), "dossier_shap")
+        else:
+            st.caption("No individual risk contributors are available for this score.")
 
-    rows = {(r[STUDENT_ID_COL], r[COURSE_COL]): r for r in queue.to_dict(orient="records")}
-    selected = st.selectbox(
-        "Student", list(rows), format_func=lambda k: student_label(rows[k]), key="action_student"
-    )
-    if selected is None:
-        return
-    row = rows[selected]
-    sid, course = selected
-
-    info_col, form_col = st.columns([3, 2], gap="large")
-    with info_col:
-        st.markdown(f"#### {sid} · {course}")
-        tier_badge(row["risk_tier"], f" · {pct(row['fail_probability'])} fail probability")
-        st.caption(snapshot_line(row))
-        st.markdown("**Top 3 risk reasons (SHAP)**")
-        render_reasons(explain(predictor, row))
+    outreach, follow_up = st.columns(2, gap="large")
+    with outreach, ui.card("outreach", "1-Click Outreach Message"):
+        if st.button("Generate outreach message", icon=":material/edit_note:"):
+            st.session_state["outreach_student"] = enrollment
+        if st.session_state.get("outreach_student") == enrollment:
+            drafts = ui.draft_outreach(row, reasons)
+            st.caption("Personalize the bracketed fields before sending.")
+            email, whatsapp = st.tabs(["Email", "WhatsApp"])
+            email.code(drafts["email"], language=None, wrap_lines=True)
+            whatsapp.code(drafts["whatsapp"], language=None, wrap_lines=True)
 
     current_status = to_python_scalar(row.get("intervention_status"))
     current_notes = to_python_scalar(row.get("intervention_notes")) or ""
-    with form_col:
-        with st.form(key=f"iv_form_{sid}_{course}"):
+    with follow_up, ui.card("follow-up", "Advisor Follow-Up"):
+        flash = st.session_state.pop("flash", None)
+        if flash:
+            st.success(flash, icon=":material/check_circle:")
+        with st.form(key=f"iv_form_{form_id}"):
             status = st.selectbox(
                 "Follow-up status", INTERVENTION_STATUSES,
                 index=INTERVENTION_STATUSES.index(current_status) if current_status in INTERVENTION_STATUSES else 0,
-                key=f"iv_status_{sid}_{course}",
+                key=f"iv_status_{form_id}",
             )
             notes = st.text_area(
                 "Advisor notes", value=current_notes, max_chars=lms_db.MAX_NOTES_CHARS,
-                placeholder="e.g. Emailed the student and offered a tutoring slot on Tuesday",
-                key=f"iv_notes_{sid}_{course}",
+                placeholder="e.g. Offered a tutoring session on Tuesday",
+                key=f"iv_notes_{form_id}",
             )
             submitted = st.form_submit_button("Save follow-up", type="primary", icon=":material/save:")
         if current_status:
             updated = to_python_scalar(row.get("intervention_updated_at_utc")) or ""
             st.caption(f"Last saved {updated.replace('T', ' ')[:16]} UTC")
 
-    if submitted:
-        try:
-            lms_db.upsert_intervention(sid, course, status, notes)
-        except ValueError as exc:
-            st.error(str(exc))
-        except Exception:
-            logger.exception("Dashboard failed to save intervention for %s/%s", sid, course)
-            st.error("The follow-up could not be saved. Details are in logs/app.log.")
-        else:
-            st.session_state["flash"] = f"Saved: {sid} ({course}) is now marked {status}."
-            st.rerun()
+        if submitted:
+            try:
+                lms_db.upsert_intervention(sid, course, status, notes)
+            except ValueError as exc:
+                st.error(str(exc))
+            except Exception:
+                logger.exception("Dashboard failed to save intervention for %s/%s", sid, course)
+                st.error("The follow-up could not be saved. Details are in logs/app.log.")
+            else:
+                st.session_state["flash"] = f"Saved follow-up for {sid} ({course}) as {status}."
+                st.rerun()
 
 
-# ---------------------------------------------------------------- tab 2
-
-def what_if_slider(col: str, label: str, current, lms: pd.DataFrame, prefix: str):
-    """Slider for one lever. Missing values (quiz not taken) need an explicit opt-in."""
-    upper = 100.0 if col in RANGE_0_100_COLS else float(max(20, math.ceil(lms[col].max())))
-    # LMS values carry one decimal; a coarser step would snap the slider off the real value.
-    step, fmt = 0.1, "%.1f"
-    if current is not None:
-        return st.slider(label, 0.0, upper, float(current), step, format=fmt, key=f"{prefix}{col}")
-
-    enabled = st.checkbox(f"Add {label} (not recorded yet)", key=f"{prefix}{col}_on")
-    value = st.slider(
-        label, 0.0, upper, float(lms[col].median()), step, format=fmt,
-        key=f"{prefix}{col}", disabled=not enabled, label_visibility="collapsed",
+def what_if_input(col: str, label: str, baseline: dict, lms: pd.DataFrame, prefix: str, defaults: dict):
+    current = baseline[col]
+    observed = lms[col].dropna()
+    # The minimum range leaves room for a scenario even if no logins were recorded.
+    if col in RANGE_0_100_COLS:
+        upper = 100.0
+        step = 1.0
+    else:
+        highest = float(observed.max()) if not observed.empty else 0.0
+        upper = float(max(20, math.ceil(highest), math.ceil(current or 0)))
+        step = 0.5
+    key = f"{prefix}{col}"
+    defaults[key] = current
+    if current is None:
+        defaults[key + "_on"] = False
+        enabled = st.checkbox(f"Add {label} (not recorded yet)", key=key + "_on")
+        # Suggest the cohort median only after the advisor opts in to a hypothetical value.
+        if not enabled:
+            st.session_state[key] = None
+        elif st.session_state.get(key) is None:
+            st.session_state[key] = round(float(observed.median()), 1) if not observed.empty else 0.0
+    else:
+        enabled = True
+        st.session_state.setdefault(key, current)
+    value = st.number_input(
+        label, min_value=0.0, max_value=upper, step=step, format="%.1f",
+        value=None, placeholder="Not recorded", key=key, disabled=not enabled, required=enabled,
     )
     return value if enabled else None
 
 
 def describe_changes(baseline: dict, scenario: dict) -> list[str]:
     changes = []
-    for col, label in FEATURE_LABELS.items():
+    for col, label in ui.FEATURE_LABELS.items():
         before, after = baseline[col], scenario[col]
-        if before == after:
-            continue
-        if before is None:
-            changes.append(f"{label} recorded at {fmt_feature(col, after)}")
-        else:
-            changes.append(f"{label} {fmt_feature(col, before)} → {fmt_feature(col, after)}")
+        if before != after:
+            changes.append(f"{label} {ui.fmt_feature(col, before)} → {ui.fmt_feature(col, after)}")
     return changes
 
 
 def render_what_if_tab(predictor: EarlyWarningPredictor) -> None:
+    st.subheader("What-If Simulator")
     scan = st.session_state.get("scan")
     if scan is None:
-        st.info(
-            "Run the LMS scan on the first tab. The simulator works on the students it flags.",
-            icon=":material/info:",
-        )
+        ui.empty_state("Run an LMS scan", "Sync the LMS to simulate changes for a flagged student.")
         return
     results = scan["results"]
-    flagged = results[results["risk_tier"].isin(FLAGGED_TIERS)]
+    flagged = results[results["risk_tier"].isin(ui.FLAGGED_TIERS)]
     if flagged.empty:
-        st.success("The latest scan flagged no high- or medium-risk students.", icon=":material/check_circle:")
+        ui.empty_state("No flagged students", "The latest scan found no high- or medium-risk students.")
         return
-
     rows = {(r[STUDENT_ID_COL], r[COURSE_COL]): r for r in flagged.to_dict(orient="records")}
     selected = st.selectbox(
-        "Flagged student", list(rows), format_func=lambda k: student_label(rows[k]), key="wi_student"
+        "Flagged student", list(rows), format_func=lambda k: ui.student_label(rows[k]), key="wi_student"
     )
     if selected is None:
         return
-    row = rows[selected]
-    baseline = feature_record(row)
+
+    baseline = feature_record(rows[selected])
+    scenario = baseline.copy()
     prefix = f"wi_{selected[0]}_{selected[1]}_"
+    defaults = {}
     lms = lms_snapshot()
+    levers, result = st.columns([2, 3], gap="large")
+    with levers, ui.card("sim-inputs", "Scenario inputs"):
+        for col, label in ui.FEATURE_LABELS.items():
+            scenario[col] = what_if_input(col, label, baseline, lms, prefix, defaults)
+        st.button(
+            "Reset to current values", icon=":material/restart_alt:",
+            on_click=st.session_state.update, args=(defaults,),
+        )
 
-    levers_col, result_col = st.columns([2, 3], gap="large")
-    with levers_col:
-        st.markdown("**What could this student change before finals?**")
-        scenario = dict(baseline)
-        for col, label in FEATURE_LABELS.items():
-            scenario[col] = what_if_slider(col, label, baseline[col], lms, prefix)
-        if st.button("Reset to current values", icon=":material/restart_alt:"):
-            for key in [k for k in st.session_state if str(k).startswith(prefix)]:
-                del st.session_state[key]
-            st.rerun()
-
-    # Simulations are hypothetical: they are deliberately NOT audit-logged.
+    # Direct inference keeps hypothetical changes out of the audit log.
     before = predictor.predict_one(baseline)
     after = predictor.predict_one(scenario)
-    delta_pts = round((after["fail_probability"] - before["fail_probability"]) * 100)
-
-    with result_col:
-        m1, m2 = st.columns(2)
-        m1.metric("Current fail probability", pct(before["fail_probability"]), border=True)
-        m2.metric(
-            "Simulated fail probability", pct(after["fail_probability"]), border=True,
-            delta=f"{delta_pts:+d} pts" if delta_pts else None, delta_color="inverse",
-        )
-        with st.container(horizontal=True, vertical_alignment="center"):
-            tier_badge(before["risk_tier"])
-            st.markdown(":material/arrow_forward:")
-            tier_badge(after["risk_tier"])
-
+    with result, ui.card("sim-result", "Current and simulated fail probability"):
+        ui.probability_compare(before, after)
+        # The predictor assigns MEDIUM starting at 65% of its HIGH threshold.
+        ui.plot(ui.risk_gauge(after["fail_probability"], before["fail_probability"],
+                              predictor.threshold * 0.65, predictor.threshold), "sim_gauge")
         changes = describe_changes(baseline, scenario)
-        if changes:
-            st.markdown("**Scenario:** " + "; ".join(changes) + ".")
-        else:
-            st.caption("Move a slider to see how the risk would change.")
-        st.markdown("**Top reasons in this scenario**")
-        render_reasons(after["top_reasons"])
-        st.caption("Simulations change nothing in the LMS and are not written to the audit log.")
+        st.caption(" · ".join(changes) if changes else "Adjust an input to compare the scenario with the LMS record.")
+        if after["top_reasons"]:
+            st.markdown("**Top reasons in this scenario**")
+            ui.plot(ui.shap_chart(after["top_reasons"]), "sim_shap")
+        st.caption("Only the simulated score changes. The LMS record and prediction history are preserved.")
 
-
-# ---------------------------------------------------------------- tab 3
 
 def render_upload(predictor: EarlyWarningPredictor) -> None:
-    st.subheader("Score a new section roster")
     st.caption(
-        f"CSV columns: {', '.join(ews.SCORING_REQUIRED_COLUMNS)}. "
-        f"`{STUDENT_ID_COL}` is optional. Blank quiz or LMS cells are fine; the model imputes them."
+        f"Required CSV columns include {', '.join(ews.SCORING_REQUIRED_COLUMNS)}. "
+        f"You may include `{STUDENT_ID_COL}` for identification. The model imputes blank numeric cells."
     )
     template = pd.DataFrame(columns=[STUDENT_ID_COL, *ews.SCORING_REQUIRED_COLUMNS]).to_csv(index=False)
     st.download_button(
@@ -462,32 +343,30 @@ def render_upload(predictor: EarlyWarningPredictor) -> None:
     if upload is None:
         return
 
-    # Score each file once; Streamlit reruns must not re-score or re-log it.
+    # Score each file once so widget reruns do not duplicate its audit rows.
     cached = st.session_state.get("upload")
     if cached is None or cached["file_id"] != upload.file_id:
         cached = {"file_id": upload.file_id, "name": upload.name}
         try:
+            upload.seek(0)
             raw = pd.read_csv(upload)
-            with st.spinner(f"Scoring {upload.name}..."):
+            with st.spinner("Scoring section roster..."):
                 cached["scored"] = ews.score_uploaded_batch(predictor, raw)
-        except ValueError as exc:  # includes pandas parser and decode errors
+        except ValueError as exc:
             cached["error"] = str(exc)
         except Exception:
             logger.exception("Dashboard batch scoring failed for %s", upload.name)
-            cached["error"] = "Unexpected error while scoring. Details are in logs/app.log."
+            cached["error"] = "Roster scoring failed. See logs/app.log for details."
         st.session_state["upload"] = cached
 
     if "error" in cached:
-        st.error(f"Could not score {cached['name']}: {cached['error']}", icon=":material/error:")
+        st.error(f"Could not score {cached['name']}. {cached['error']}", icon=":material/error:")
         return
     scored = cached["scored"]
     n_high = int((scored["risk_tier"] == "HIGH").sum())
     n_medium = int((scored["risk_tier"] == "MEDIUM").sum())
-    st.markdown(
-        f"**{len(scored):,} students scored** from {cached['name']}: "
-        f"{n_high} high risk, {n_medium} medium risk. Results were added to the audit log."
-    )
-    risk_table(scored)
+    st.write(f"{len(scored):,} students scored · {n_high:,} high risk · {n_medium:,} medium risk")
+    ui.risk_table(scored, key="batch_roster", follow_up=False)
     export = scored.copy()
     export["top_reasons"] = export["top_reasons"].map(
         lambda rs: "; ".join(r["label"] for r in rs) if isinstance(rs, list) else ""
@@ -499,133 +378,134 @@ def render_upload(predictor: EarlyWarningPredictor) -> None:
 
 
 def render_model_card(predictor: EarlyWarningPredictor) -> None:
-    st.subheader("Model performance")
     metrics, metadata = read_json(METRICS_PATH), read_json(METADATA_PATH) or {}
     if not metrics or "holdout_2024" not in metrics:
         st.warning(f"No holdout metrics found at {METRICS_PATH}. Train the model to create them.")
         return
-
     trained = str(metadata.get("trained_at_utc", ""))[:10] or "unknown date"
+    holdout_years = ", ".join(map(str, TEST_COHORTS))
     st.caption(
-        f"{predictor.model_name} · trained {trained} on {metadata.get('train_rows', '?')} rows "
-        f"from cohorts {min(TRAIN_COHORTS)}–{max(TRAIN_COHORTS)} · evaluated once on "
-        f"{metadata.get('test_rows', '?')} rows from {', '.join(map(str, TEST_COHORTS))} · "
-        f"flag threshold {predictor.threshold:.2f}"
+        f"{predictor.model_name} · trained {trained} using {metadata.get('train_rows', '?')} rows "
+        f"from {min(TRAIN_COHORTS)}–{max(TRAIN_COHORTS)} · evaluated on "
+        f"{metadata.get('test_rows', '?')} holdout rows from {holdout_years} · "
+        f"flag threshold {predictor.threshold:.0%}"
     )
     holdout = metrics["holdout_2024"]
-    cols = st.columns(5)
-    for col, (label, key, fmt) in zip(cols, [
-        ("ROC-AUC", "roc_auc", "{:.3f}"), ("PR-AUC", "pr_auc", "{:.3f}"),
-        ("Recall", "recall", "{:.1%}"), ("Precision", "precision", "{:.1%}"), ("F2", "f2", "{:.3f}"),
-    ]):
-        col.metric(label, fmt.format(holdout[key]), border=True)
+    ui.kpi_cards([
+        {"label": label, "value": format(holdout[key], fmt), "accent": S.ROYAL}
+        for label, key, fmt in [
+            ("ROC-AUC", "roc_auc", ".3f"), ("PR-AUC", "pr_auc", ".3f"), ("Recall", "recall", ".1%"),
+            ("Precision", "precision", ".1%"), ("F2", "f2", ".3f"),
+        ]
+    ], compact=True)
 
     (tn, fp), (fn, tp) = holdout["confusion_matrix"]
-    st.markdown(
-        f"Of the **{tp + fn} students who failed** in the {', '.join(map(str, TEST_COHORTS))} holdout, "
-        f"the model flagged **{tp}** before finals and missed {fn}. It also flagged {fp} of the "
-        f"{tn + fp} students who passed: about {fp / max(tp, 1):.1f} false alarms for every "
-        "student it caught, an acceptable cost when the intervention is an advisor check-in."
+    st.write(
+        f"Of the {tp + fn} students who failed in the {holdout_years} holdout, the model flagged {tp} "
+        f"before finals and missed {fn}. It also flagged {fp} of the {tn + fp} students who passed."
     )
-
     cv = pd.DataFrame(metrics.get("cross_validation", {})).T
     if not cv.empty:
         cv.index.name = "Model"
         cv = cv.rename(columns={
-            "cv_roc_auc": "CV ROC-AUC", "cv_pr_auc": "CV PR-AUC", "cv_f2": "CV F2", "cv_threshold": "Tuned threshold",
+            "cv_roc_auc": "CV ROC-AUC", "cv_pr_auc": "CV PR-AUC",
+            "cv_f2": "CV F2", "cv_threshold": "Tuned threshold",
         })
         cv.insert(0, "Selected", cv.index == metrics.get("model_name"))
-        st.markdown("**Cross-validation benchmark** (5-fold, grouped by student, 2022–2023 only)")
+        st.markdown("**Cross-validation benchmark**")
+        st.caption(f"Five folds grouped by student across the {min(TRAIN_COHORTS)}–{max(TRAIN_COHORTS)} cohorts.")
         st.dataframe(cv.style.format(precision=3), column_config={"Selected": st.column_config.CheckboxColumn()})
 
 
 def render_audit_log() -> None:
-    st.subheader("Prediction audit log")
     limit_col, refresh_col = st.columns([1, 4], vertical_alignment="bottom")
-    limit = limit_col.selectbox("Most recent", [500, 1000, 2500, 5000], index=1, key="audit_limit",
-                                help="A full LMS scan writes one row per student")
-    refresh_col.button("Refresh", icon=":material/refresh:")  # any click reruns the script
-
+    limit = limit_col.selectbox(
+        "Most recent predictions", [500, 1000, 2500, 5000], index=1, key="audit_limit",
+        help="A full LMS scan writes one row per student.",
+    )
+    refresh_col.button("Refresh", icon=":material/refresh:")
     logs = lms_db.get_recent_audit_logs(limit)
     if logs.empty:
-        st.info("No predictions logged yet. Run a scan or score a file and they will appear here.")
+        ui.empty_state("No predictions logged", "Run an LMS scan or upload a roster to see the scoring history.")
         return
-    # Newest batch first; inside a batch, highest risk first.
     logs = logs.sort_values(["predicted_at_utc", "fail_probability"], ascending=[False, False])
-    st.caption(f"Summary covers the {len(logs):,} rows shown.")
-
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Evaluations shown", f"{len(logs):,}", border=True)
-    m2.metric("Flagged high risk", f"{logs['is_at_risk'].mean():.1%}", border=True)
-    m3.metric("Mean fail probability", f"{logs['fail_probability'].mean():.1%}", border=True)
-    counts = logs["risk_tier"].value_counts().reindex(RISK_TIERS, fill_value=0)
-    st.bar_chart(
-        pd.DataFrame({"Risk tier": [t.title() for t in counts.index], "Predictions": counts.values}),
-        x="Risk tier", y="Predictions", horizontal=True, sort=False, height=180,
-        color=st.get_option("theme.primaryColor") or None,
-    )
-
+    ui.kpi_cards([
+        {"label": "Evaluations shown", "value": f"{len(logs):,}", "accent": S.ROYAL},
+        {"label": "Flagged high risk", "value": f"{logs['is_at_risk'].mean():.1%}", "accent": S.CRIMSON},
+        {"label": "Mean fail probability", "value": f"{logs['fail_probability'].mean():.1%}", "accent": S.AMBER},
+    ], compact=True)
+    ui.plot(ui.audit_chart(logs), "audit_history")
     display = pd.DataFrame({
         "Logged at (UTC)": logs["predicted_at_utc"].str.replace("T", " ").str[:19],
         "Student": logs[STUDENT_ID_COL].fillna("—"),
         "Course": logs[COURSE_COL].fillna("—"),
-        "Risk": logs["risk_tier"],
+        "Risk": logs["risk_tier"].map(ui.tier_title),
         "Fail probability": logs["fail_probability"] * 100,
-        "Top risk reason": logs["top_reasons_json"].map(lambda s: first_reason(json.loads(s))),
+        "Top risk reason": logs["top_reasons_json"].map(
+            lambda s: next((r["label"] for r in json.loads(s)), "—")
+        ),
     })
     st.dataframe(
-        display.style.map(tier_cell_style, subset=["Risk"]),
-        hide_index=True, height=360,
+        display, hide_index=True, height=360,
         column_config={
-            "Fail probability": st.column_config.ProgressColumn(
-                "Fail probability", min_value=0, max_value=100, format="%.0f%%"
-            ),
+            "Fail probability": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%.2f%%"),
         },
     )
 
 
-# ---------------------------------------------------------------- page
+def render_governance(predictor: EarlyWarningPredictor) -> None:
+    st.subheader("Batch Roster & Model Governance")
+    with ui.card("upload", "Score a section roster"):
+        render_upload(predictor)
+    with ui.card("model", "Model performance"):
+        render_model_card(predictor)
+    with ui.card("audit", "Prediction audit log"):
+        render_audit_log()
+
 
 def main() -> None:
-    st.title("University SSA — Student Early Warning Portal")
+    S.inject_global_css()
     try:
         predictor = get_predictor()
     except Exception:
         logger.exception("Dashboard could not load model artifacts")
-        st.error(
-            "The model could not be loaded. Train it with `python -m src.models.train`, then reload this page.",
-            icon=":material/error:",
-        )
+        st.error("The model could not be loaded. Train it with `python -m src.models.train`, then reload.")
         st.stop()
     try:
         storage_warning = bootstrap_storage()
     except Exception:
         logger.exception("Dashboard could not open the LMS database")
-        st.error(
-            "The LMS database could not be opened. Check that data/processed/ is writable, then reload.",
-            icon=":material/error:",
-        )
+        st.error("The LMS database could not be opened. Check that data/processed/ is writable, then reload.")
         st.stop()
 
-    st.caption(
-        "Pre-finals risk screening for Student Success advisors. Scores use only data available "
-        "before the final exam: entry test, attendance, quizzes, first assignment and LMS activity."
+    overview, simulator, governance = (
+        "LMS Overview & At-Risk Queue", "What-If Simulator", "Batch Roster & Model Governance"
     )
-    queue_tab, what_if_tab, monitor_tab = st.tabs([
-        ":material/sync: LMS Sync & At-Risk Queue",
-        ":material/tune: What-If Intervention Simulator",
-        ":material/monitoring: Batch CSV Upload & Model Monitoring",
-    ])
-    with queue_tab:
-        render_queue_tab(predictor, storage_warning)
-    with what_if_tab:
+    with st.sidebar:
+        ui.sidebar_brand()
+        ui.sidebar_label("Workspace")
+        page = st.radio("Workspace", [overview, simulator, governance], label_visibility="collapsed", key="workspace")
+        ui.sidebar_label("LMS sync")
+        if st.button("Sync Latest LMS Data & Run Early Warning Scan", type="primary", icon=":material/sync:"):
+            run_scan(predictor)
+        scan = st.session_state.get("scan")
+        last_sync = scan["at"] if scan is not None else None
+        ui.sidebar_status(predictor.model_name, predictor.threshold, last_sync, len(scan["results"]) if scan else 0)
+        course = ALL_COURSES
+        if page == overview:
+            roster = scan["results"] if scan is not None else lms_snapshot()
+            courses = sorted(roster[COURSE_COL].dropna().unique())
+            course = st.selectbox("Course", [ALL_COURSES, *courses], key="queue_course")
+
+    ui.hero(predictor.model_name, predictor.threshold, last_sync, course)
+    if storage_warning:
+        st.warning(storage_warning)
+    if page == overview:
+        render_overview(predictor, roster, course)
+    elif page == simulator:
         render_what_if_tab(predictor)
-    with monitor_tab:
-        render_upload(predictor)
-        st.divider()
-        render_model_card(predictor)
-        st.divider()
-        render_audit_log()
+    else:
+        render_governance(predictor)
 
 
 main()

@@ -1,9 +1,22 @@
+# Colours mirror dashboard/styles.py; keep the two in sync.
 [theme]
 base = "light"
-primaryColor = "#1F4E79"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F2F4F7"
-textColor = "#1B2430"
+primaryColor = "#1D4ED8"
+backgroundColor = "#F1F5F9"
+secondaryBackgroundColor = "#F8FAFC"
+textColor = "#0F172A"
+borderColor = "#CBD5E1"
+showWidgetBorder = true
+baseRadius = "0.625rem"
+dataframeBorderColor = "#E2E8F0"
+dataframeHeaderBackgroundColor = "#F8FAFC"
+
+[theme.sidebar]
+backgroundColor = "#0F172A"
+secondaryBackgroundColor = "#1E293B"
+textColor = "#E2E8F0"
+primaryColor = "#2563EB"
+borderColor = "#334155"
 
 [server]
 # Section rosters are small; cap uploads well below Streamlit's 200 MB default.
