@@ -1,0 +1,43 @@
+{
+  "model_name": "logistic_regression",
+  "optimal_threshold": 0.65,
+  "cross_validation": {
+    "logistic_regression": {
+      "cv_roc_auc": 0.8896420280301511,
+      "cv_pr_auc": 0.5583283066478054,
+      "cv_f2": 0.6046511627906976,
+      "cv_threshold": 0.65
+    },
+    "random_forest": {
+      "cv_roc_auc": 0.8874638158837522,
+      "cv_pr_auc": 0.501536862531293,
+      "cv_f2": 0.5650319829424307,
+      "cv_threshold": 0.43
+    },
+    "xgboost": {
+      "cv_roc_auc": 0.8591613883236364,
+      "cv_pr_auc": 0.45546925151723827,
+      "cv_f2": 0.4699738903394256,
+      "cv_threshold": 0.39
+    }
+  },
+  "oof_f2_at_threshold": 0.6046511627906976,
+  "holdout_2024": {
+    "roc_auc": 0.845860261564297,
+    "pr_auc": 0.4881699100846748,
+    "recall": 0.6976744186046512,
+    "precision": 0.379746835443038,
+    "f1": 0.4918032786885246,
+    "f2": 0.5976095617529881,
+    "confusion_matrix": [
+      [
+        408,
+        49
+      ],
+      [
+        13,
+        30
+      ]
+    ]
+  }
+}
