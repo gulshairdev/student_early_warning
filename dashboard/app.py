@@ -48,7 +48,30 @@ st.set_page_config(
     page_title="SSA Early Warning Portal",
     page_icon=":material/school:",
     layout="wide",
+    initial_sidebar_state="expanded",
 )
+ALL_STATUSES = "All"
+EXPORT_COLUMNS = [
+    "student_id", "course", "risk_tier", "fail_probability", "top_reason", "attendance_pre",
+    "quiz1", "quiz2", "assignment1", "lms_logins", "followup_status",
+]
+
+
+def action_list_csv(queue: pd.DataFrame) -> str:
+    """The filtered queue as an advisor action list."""
+    export = pd.DataFrame({
+        "student_id": queue[STUDENT_ID_COL],
+        "course": queue[COURSE_COL],
+        "risk_tier": queue["risk_tier"],
+        "fail_probability": queue["fail_probability"],
+        "top_reason": queue["top_reasons"].map(
+            lambda rs: rs[0]["label"] if isinstance(rs, list) and rs else ""
+        ),
+    })
+    for col in ("attendance_pre", "quiz1", "quiz2", "assignment1", "lms_logins"):
+        export[col] = queue[col]
+    export["followup_status"] = queue["intervention_status"].map(lambda s: to_python_scalar(s) or ui.NO_ACTION)
+    return export[EXPORT_COLUMNS].to_csv(index=False)
 
 
 # ---------------------------------------------------------------- resources
@@ -159,7 +182,7 @@ def render_overview(predictor: EarlyWarningPredictor, roster: pd.DataFrame, cour
         ui.plot(ui.risk_donut(view), "risk_distribution")
 
     with ui.card("queue", "Prioritized At-Risk Queue", "Highest fail score first. Select a row to open its dossier below."):
-        tier_filter, student_search = st.columns(2)
+        tier_filter, student_search, status_filter = st.columns(3)
         tiers = tier_filter.segmented_control(
             "Risk tiers", RISK_TIERS, selection_mode="multi", default=list(ui.FLAGGED_TIERS),
             format_func=ui.tier_title, key="queue_tiers",
@@ -167,15 +190,26 @@ def render_overview(predictor: EarlyWarningPredictor, roster: pd.DataFrame, cour
         query = student_search.text_input(
             "Search Student ID", type="search", placeholder="e.g. S0445", live=True, key="queue_search",
         ).strip()
+        followup = status_filter.selectbox(
+            "Follow-up status", [ALL_STATUSES, ui.NO_ACTION, *INTERVENTION_STATUSES], key="queue_status",
+        )
         included = tiers or RISK_TIERS
         queue = view[view["risk_tier"].isin(included)]
         if query:
             queue = queue[queue[STUDENT_ID_COL].str.contains(query, case=False, regex=False, na=False)]
+        if followup != ALL_STATUSES:
+            current = queue["intervention_status"].map(lambda s: to_python_scalar(s) or ui.NO_ACTION)
+            queue = queue[current == followup]
         if queue.empty:
             st.info("No students match the current queue filters.")
             return
+        st.download_button(
+            "Download Advisor Action List (CSV)", action_list_csv(queue), mime="text/csv",
+            file_name=f"ssa_action_list_{datetime.now(timezone.utc):%Y%m%d}.csv",
+            icon=":material/download:", key="queue_export",
+        )
         # Table selections use row positions. Reset them when the underlying queue changes.
-        table_key = f"queue_{scan['revision']}_{course}_{'_'.join(included)}_{query.casefold()}"
+        table_key = f"queue_{scan['revision']}_{course}_{'_'.join(included)}_{query.casefold()}_{followup}"
         selected = ui.risk_table(queue, key=table_key, selectable=True)
     row = selected or queue.iloc[0].to_dict()
     render_dossier(predictor, row, results[results[COURSE_COL] == row[COURSE_COL]])
@@ -194,6 +228,7 @@ def render_dossier(predictor: EarlyWarningPredictor, row: dict, cohort: pd.DataF
             ui.plot(ui.shap_chart(reasons), "dossier_shap")
         else:
             st.caption("No individual risk contributors are available for this score.")
+        ui.next_step_callout(reasons)
 
     outreach, follow_up = st.columns(2, gap="large")
     with outreach, ui.card("outreach", "1-Click Outreach Message"):

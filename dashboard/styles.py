@@ -47,7 +47,8 @@ _CSS = Template("""
 /* ---------- workspace ---------- */
 [data-testid="stAppViewContainer"] { background: $slate; }
 [data-testid="stHeader"] { background: transparent; }
-[data-testid="stMainBlockContainer"] { padding-top: 1.25rem; padding-bottom: 3rem; max-width: 1440px; }
+/* The fixed header (and the collapsed-sidebar hamburger) sits above the content; reserve its height. */
+[data-testid="stMainBlockContainer"] { padding-top: 3.75rem; padding-bottom: 3rem; max-width: 1440px; }
 [data-testid="stAppDeployButton"], [data-testid="stMainMenu"], [data-testid="stDecoration"], footer {
   display: none !important;
 }
@@ -136,6 +137,18 @@ _CSS = Template("""
 .ssa-compare-value { font-size: 1.6rem; font-weight: 700; color: $ink; font-variant-numeric: tabular-nums; }
 .ssa-compare-value.is-before { color: $subtle; }
 .ssa-compare-arrow { color: $subtle; display: inline-flex; }
+.ssa-delta { padding: 0.2rem 0.7rem; border-radius: 999px; font-size: 0.85rem; font-weight: 700; white-space: nowrap; }
+.ssa-delta.is-down { background: #D1FAE5; color: #065F46; }
+.ssa-delta.is-up { background: #FEE2E2; color: #991B1B; }
+.ssa-delta.is-flat { background: #E2E8F0; color: #334155; }
+
+/* ---------- next-step callout ---------- */
+.ssa-callout {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin-top: 0.5rem;
+  padding: 0.6rem 0.9rem; border-radius: 10px; background: #EFF6FF; border-left: 4px solid $royal;
+  color: $ink; font-size: 0.92rem; line-height: 1.4;
+}
+.ssa-callout-label { font-weight: 700; color: #1E3A8A; white-space: nowrap; }
 
 /* ---------- empty states ---------- */
 .ssa-empty h3 { font-size: 1.15rem; font-weight: 700; color: $ink; margin: 0 0 0.35rem; padding: 0; }
@@ -161,9 +174,9 @@ _CSS = Template("""
   }
 }
 @media (max-width: 48rem) {
-  body:has([data-testid="stExpandSidebarButton"], [data-testid="collapsedControl"]) [data-testid="stMainBlockContainer"] {
-    padding-top: 4rem;
-  }
+  [data-testid="stMainBlockContainer"] { padding-top: 4.5rem; padding-left: 1rem; padding-right: 1rem; }
+  .ssa-hero { padding: 1.25rem 1.1rem 1.1rem; }
+  .ssa-hero h1 { font-size: 1.4rem; }
 }
 .ssa-brand {
   display: flex; gap: 0.75rem; align-items: center; padding: 0.9rem 1rem; border-radius: 14px;

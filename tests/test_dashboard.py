@@ -4,6 +4,7 @@ Each test points the SQLite layer at its own temp file, so scans, audit rows and
 saved follow-ups never touch data/processed/university_lms.db.
 """
 import html
+import io
 import json
 import math
 import re
@@ -207,3 +208,82 @@ def test_course_chart_matches_donut_order_and_hides_small_counts():
     assert bars.layout.legend.traceorder == "normal"
     assert [list(trace.y) for trace in bars.data] == [[4], [3], [0]]
     assert [list(trace.text) for trace in bars.data] == [["4"], [""], [""]]
+
+EXPORT_LABEL = "Download Advisor Action List (CSV)"
+
+
+def test_followup_filter_and_action_list_download(app):
+    at = app.run()
+    scan(at)
+    queue = at.dataframe[0].value
+    first, second = queue.iloc[0], queue.iloc[1]
+    # Seed two saved follow-ups, then re-render so the queue picks them up.
+    lms_db.upsert_intervention(first["Student"], first["Course"], "Contacted", "")
+    lms_db.upsert_intervention(second["Student"], second["Course"], "Resolved", "")
+    at.run()
+    assert_clean(at)
+
+    box = at.selectbox(key="queue_status")
+    assert box.options == ["All", "No action yet", "Pending", "Contacted", "Meeting Scheduled", "Resolved"]
+    assert len(at.dataframe[0].value) == len(queue)
+
+    box.set_value("Contacted").run()
+    assert_clean(at)
+    filtered = at.dataframe[0].value
+    assert list(filtered["Student"]) == [first["Student"]]
+    assert list(filtered["Follow-up"]) == [["Contacted"]]
+
+    at.selectbox(key="queue_status").set_value("No action yet").run()
+    assert_clean(at)
+    assert len(at.dataframe[0].value) == len(queue) - 2
+
+    at.selectbox(key="queue_status").set_value("Pending").run()
+    assert_clean(at)
+    assert not at.dataframe
+    assert "No students match" in at.info[0].value
+    assert not [d for d in at.get("download_button") if d.label == EXPORT_LABEL]
+
+    at.selectbox(key="queue_status").set_value("All").run()
+    assert_clean(at)
+    assert len([d for d in at.get("download_button") if d.label == EXPORT_LABEL]) == 1
+
+
+def test_action_list_csv_content(app, monkeypatch):
+    sent = {}
+    real = st.download_button
+
+    def capture(label, data=None, *args, **kwargs):
+        if label == EXPORT_LABEL:
+            sent.update(data=data, file_name=kwargs.get("file_name"))
+        return real(label, data, *args, **kwargs)
+
+    monkeypatch.setattr(st, "download_button", capture)
+    at = app.run()
+    scan(at)
+    target = at.dataframe[0].value.iloc[0]
+    lms_db.upsert_intervention(target["Student"], target["Course"], "Meeting Scheduled", "")
+    at.run()
+    at.selectbox(key="queue_status").set_value("Meeting Scheduled").run()
+    assert_clean(at)
+
+    exported = pd.read_csv(io.StringIO(sent["data"]))
+    assert list(exported.columns) == [
+        "student_id", "course", "risk_tier", "fail_probability", "top_reason", "attendance_pre",
+        "quiz1", "quiz2", "assignment1", "lms_logins", "followup_status",
+    ]
+    assert len(exported) == 1
+    assert exported.iloc[0][["student_id", "course", "followup_status"]].tolist() == [
+        target["Student"], target["Course"], "Meeting Scheduled"
+    ]
+    assert re.fullmatch(r"ssa_action_list_\d{8}\.csv", sent["file_name"])
+
+
+def test_next_step_and_delta_pill():
+    from dashboard.components import delta_pill, next_step_text
+
+    assert next_step_text([{"feature": "attendance_pre", "direction": "increases_risk"}]).startswith("Attendance")
+    assert next_step_text([{"feature": "quiz1_missing", "direction": "decreases_risk"},
+                           {"feature": "lms_logins", "direction": "increases_risk"}]).startswith("LMS")
+    assert "-54.2% risk reduction" in delta_pill(0.8, 0.258)
+    assert "+12.0% risk increase" in delta_pill(0.3, 0.42)
+    assert "No change" in delta_pill(0.3, 0.3)

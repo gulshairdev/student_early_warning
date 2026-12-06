@@ -217,12 +217,56 @@ def profile_cards(row: dict, cohort: pd.DataFrame) -> None:
     st.html(f'<div class="ssa-profile">{"".join(cells)}</div>')
 
 
+def delta_pill(before_p: float, after_p: float) -> str:
+    """Pill showing the change in fail score, in percentage points."""
+    delta = (after_p - before_p) * 100
+    if abs(delta) < 0.05:
+        kind, text = "is-flat", "No change"
+    elif delta < 0:
+        kind, text = "is-down", f"{delta:.1f}% risk reduction"
+    else:
+        kind, text = "is-up", f"+{delta:.1f}% risk increase"
+    return f'<span class="ssa-delta {kind}" title="Change in fail score, percentage points">{esc(text)}</span>'
+
+
+# Risk-driver feature -> advisor action.
+_NEXT_STEPS = {
+    "attendance_pre": "Attendance recovery: agree an attendance plan and flag missed classes this week.",
+    "attendance_academic_interaction": "Attendance recovery: agree an attendance plan and check coursework load.",
+    "quiz1_missing": "Quiz makeup: arrange a makeup slot for the missing Quiz 1.",
+    "quiz2_missing": "Quiz makeup: arrange a makeup slot for the missing Quiz 2.",
+    "missing_quiz_count": "Quiz makeup: arrange makeup slots for the missing quizzes.",
+    "quiz1": "Quiz makeup: offer a Quiz 1 review session or retake.",
+    "quiz2": "Quiz makeup: offer a Quiz 2 review session or retake.",
+    "quiz_mean": "Quiz makeup: offer review sessions and retakes where allowed.",
+    "quiz_trend": "Quiz makeup: review recent quizzes and book a tutoring slot.",
+    "assignment1": "Assignment support: review Assignment 1 feedback and plan the next submission.",
+    "academic_avg": "Assignment support: review coursework feedback and book tutoring.",
+    "lms_logins": "LMS re-engagement: send a nudge and walk through the course page together.",
+    "lms_logins_missing": "LMS re-engagement: confirm portal access and send a nudge.",
+}
+_DEFAULT_NEXT_STEP = "Schedule a short check-in to find out what support would help most."
+
+
+def next_step_text(reasons: list[dict]) -> str:
+    driver = next((r for r in reasons if r.get("direction") == "increases_risk"), reasons[0] if reasons else None)
+    return _NEXT_STEPS.get(driver["feature"], _DEFAULT_NEXT_STEP) if driver else _DEFAULT_NEXT_STEP
+
+
+def next_step_callout(reasons: list[dict]) -> None:
+    st.html(
+        '<div class="ssa-callout"><span class="ssa-callout-label">Recommended Next Step</span>'
+        f"<span>{esc(next_step_text(reasons))}</span></div>"
+    )
+
+
 def probability_compare(before: dict, after: dict) -> None:
     st.html(
         '<div class="ssa-compare">'
         f'<span class="ssa-compare-value is-before">{pct2(before["fail_probability"])}</span>'
         f'<span class="ssa-compare-arrow">{icon("arrow", 22)}</span>'
-        f'<span class="ssa-compare-value">{pct2(after["fail_probability"])}</span></div>'
+        f'<span class="ssa-compare-value">{pct2(after["fail_probability"])}</span>'
+        f'{delta_pill(before["fail_probability"], after["fail_probability"])}</div>'
         f'<div class="ssa-row">{badge(tier_title(before["risk_tier"]), before["risk_tier"])}'
         f'<span class="ssa-compare-arrow">{icon("arrow", 16)}</span>'
         f'{badge(tier_title(after["risk_tier"]), after["risk_tier"])}</div>'
