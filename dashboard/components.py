@@ -259,11 +259,14 @@ def course_risk_chart(results: pd.DataFrame) -> go.Figure:
     for tier in RISK_TIERS:
         fig.add_bar(
             x=counts.index, y=counts[tier], name=tier_title(tier), marker_color=S.TIER_CHART[tier],
-            text=counts[tier], textposition="inside", insidetextanchor="middle",
+            text=[str(n) if n >= 4 else "" for n in counts[tier]],
+            textposition="inside", insidetextanchor="middle",
             textfont=dict(color="#FFFFFF", size=12),
             hovertemplate=f"<b>%{{x}}</b><br>{tier_title(tier)}: %{{y}} students<extra></extra>",
         )
-    fig.update_layout(barmode="stack", bargap=0.38, uniformtext=dict(minsize=11, mode="hide"))
+    fig.update_layout(
+        barmode="stack", legend_traceorder="normal", bargap=0.38, uniformtext=dict(minsize=11, mode="hide")
+    )
     # automargin keeps tick labels inside the figure; the tight default margins would clip them.
     fig.update_xaxes(showgrid=False, tickfont=dict(color=S.INK, size=13), automargin=True)
     fig.update_yaxes(gridcolor=S.BORDER, zeroline=False, title_text="Students", title_font=dict(size=12),

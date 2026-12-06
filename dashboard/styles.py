@@ -143,6 +143,28 @@ _CSS = Template("""
 
 /* ---------- sidebar shell ---------- */
 [data-testid="stSidebar"] { border-right: 1px solid #1E293B; }
+[data-testid="stSidebarHeader"] { position: sticky; top: 0; z-index: 1; background: $navy; }
+/* Streamlit 1.67 wraps the collapse button and puts the expand ID on the button itself. */
+[data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapseButton"], [data-testid="collapsedControl"] {
+  visibility: visible !important; opacity: 1 !important;
+  --ssa-menu-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 5h18M3 12h18M3 19h18' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+  &:is(button), & button {
+    display: inline-grid; place-items: center; width: 2.5rem; height: 2.5rem;
+    padding: 0; border-radius: 0.5rem; color: #F8FAFC; background: #1E293B;
+    &:hover { background: #334155; }
+    &:focus-visible { outline: 2px solid #60A5FA; outline-offset: 2px; }
+    & > * { display: none; }
+    &::before {
+      content: ""; width: 1.25rem; height: 1.25rem; background: currentColor;
+      mask: var(--ssa-menu-icon) center / contain no-repeat;
+    }
+  }
+}
+@media (max-width: 48rem) {
+  body:has([data-testid="stExpandSidebarButton"], [data-testid="collapsedControl"]) [data-testid="stMainBlockContainer"] {
+    padding-top: 4rem;
+  }
+}
 .ssa-brand {
   display: flex; gap: 0.75rem; align-items: center; padding: 0.9rem 1rem; border-radius: 14px;
   background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08);
@@ -164,26 +186,20 @@ _CSS = Template("""
 .ssa-status dl { margin: 0; padding: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.4rem 0.75rem; }
 .ssa-status dt { color: #94A3B8; font-size: 0.8rem; }
 .ssa-status dd { color: #F8FAFC; font-size: 0.8rem; font-weight: 600; margin: 0; text-align: right;
-  font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* sidebar navigation: st.radio restyled as a menu */
-[data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] { gap: 0.2rem; width: 100%; }
-[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"] {
-  width: 100%; margin: 0; padding: 0.6rem 0.75rem; border-radius: 10px; cursor: pointer;
+/* Keep the native radio input focusable. Only the nested, decorative circle is hidden. */
+[data-testid="stSidebar"] [data-testid="stRadioGroup"] { align-items: stretch; gap: 0.2rem; }
+[data-testid="stSidebar"] [data-testid="stRadioOption"] {
+  margin: 0; padding: 0.6rem 0.9rem; border-radius: 999px; cursor: pointer;
   transition: background-color 150ms ease-out;
+  & > div > div:first-child { display: none; }
+  & p { color: #CBD5E1; font-size: 0.92rem; }
+  &:hover { background: rgba(255, 255, 255, 0.06); }
+  &[data-selected] { background: #2563EB; }
+  &[data-selected] p { color: #FFFFFF; font-weight: 700; }
+  &:has(input:focus-visible) { outline: 2px solid #60A5FA; outline-offset: 1px; }
 }
-[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child { display: none; }
-[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"]:hover { background: rgba(255, 255, 255, 0.06); }
-[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) {
-  background: rgba(37, 99, 235, 0.32);
-}
-[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) p {
-  color: #FFFFFF; font-weight: 700;
-}
-[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"]:has(input:focus-visible) {
-  outline: 2px solid #60A5FA; outline-offset: 1px;
-}
-[data-testid="stSidebar"] [data-testid="stRadio"] label[data-baseweb="radio"] p { color: #CBD5E1; font-size: 0.92rem; }
 </style>
 """)
 
@@ -192,7 +208,7 @@ def inject_global_css() -> None:
     # Style-only st.html goes to Streamlit's event container, so it takes no layout space.
     st.html(
         _CSS.substitute(
-            slate=SLATE_BG, card=CARD_BG, inset=CARD_INSET, border=BORDER,
+            slate=SLATE_BG, navy=NAVY, card=CARD_BG, inset=CARD_INSET, border=BORDER,
             ink=INK, muted=INK_MUTED, subtle=INK_SUBTLE, royal=ROYAL,
         )
     )

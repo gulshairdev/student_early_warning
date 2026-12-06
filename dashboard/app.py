@@ -159,18 +159,23 @@ def render_overview(predictor: EarlyWarningPredictor, roster: pd.DataFrame, cour
         ui.plot(ui.risk_donut(view), "risk_distribution")
 
     with ui.card("queue", "Prioritized At-Risk Queue", "Highest fail score first. Select a row to open its dossier below."):
-        tiers = st.segmented_control(
+        tier_filter, student_search = st.columns(2)
+        tiers = tier_filter.segmented_control(
             "Risk tiers", RISK_TIERS, selection_mode="multi", default=list(ui.FLAGGED_TIERS),
             format_func=ui.tier_title, key="queue_tiers",
         )
-        # Clearing the tier filter shows the whole roster, as in the original queue.
+        query = student_search.text_input(
+            "Search Student ID", type="search", placeholder="e.g. S0445", live=True, key="queue_search",
+        ).strip()
         included = tiers or RISK_TIERS
         queue = view[view["risk_tier"].isin(included)]
+        if query:
+            queue = queue[queue[STUDENT_ID_COL].str.contains(query, case=False, regex=False, na=False)]
         if queue.empty:
-            st.info("No students match the selected risk tiers.")
+            st.info("No students match the current queue filters.")
             return
         # Table selections use row positions. Reset them when the underlying queue changes.
-        table_key = f"queue_{scan['revision']}_{course}_{'_'.join(included)}"
+        table_key = f"queue_{scan['revision']}_{course}_{'_'.join(included)}_{query.casefold()}"
         selected = ui.risk_table(queue, key=table_key, selectable=True)
     row = selected or queue.iloc[0].to_dict()
     render_dossier(predictor, row, results[results[COURSE_COL] == row[COURSE_COL]])
@@ -236,25 +241,34 @@ def render_dossier(predictor: EarlyWarningPredictor, row: dict, cohort: pd.DataF
                 st.rerun()
 
 
-def what_if_slider(col: str, label: str, baseline: dict, lms: pd.DataFrame, prefix: str, defaults: dict):
+def what_if_input(col: str, label: str, baseline: dict, lms: pd.DataFrame, prefix: str, defaults: dict):
     current = baseline[col]
     observed = lms[col].dropna()
     # The minimum range leaves room for a scenario even if no logins were recorded.
     if col in RANGE_0_100_COLS:
         upper = 100.0
+        step = 1.0
     else:
         highest = float(observed.max()) if not observed.empty else 0.0
         upper = float(max(20, math.ceil(highest), math.ceil(current or 0)))
+        step = 0.5
     key = f"{prefix}{col}"
+    defaults[key] = current
     if current is None:
-        defaults[key] = float(observed.median()) if not observed.empty else 0.0
         defaults[key + "_on"] = False
         enabled = st.checkbox(f"Add {label} (not recorded yet)", key=key + "_on")
+        # Suggest the cohort median only after the advisor opts in to a hypothetical value.
+        if not enabled:
+            st.session_state[key] = None
+        elif st.session_state.get(key) is None:
+            st.session_state[key] = round(float(observed.median()), 1) if not observed.empty else 0.0
     else:
-        defaults[key] = float(current)
         enabled = True
-    st.session_state.setdefault(key, defaults[key])
-    value = st.slider(label, 0.0, upper, step=0.1, format="%.1f", key=key, disabled=not enabled)
+        st.session_state.setdefault(key, current)
+    value = st.number_input(
+        label, min_value=0.0, max_value=upper, step=step, format="%.1f",
+        value=None, placeholder="Not recorded", key=key, disabled=not enabled, required=enabled,
+    )
     return value if enabled else None
 
 
@@ -293,7 +307,7 @@ def render_what_if_tab(predictor: EarlyWarningPredictor) -> None:
     levers, result = st.columns([2, 3], gap="large")
     with levers, ui.card("sim-inputs", "Scenario inputs"):
         for col, label in ui.FEATURE_LABELS.items():
-            scenario[col] = what_if_slider(col, label, baseline, lms, prefix, defaults)
+            scenario[col] = what_if_input(col, label, baseline, lms, prefix, defaults)
         st.button(
             "Reset to current values", icon=":material/restart_alt:",
             on_click=st.session_state.update, args=(defaults,),
